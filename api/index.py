@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="WP Media Control Center", version="1.1.0")
+app = FastAPI(title="WP Media Control Center", version="1.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
