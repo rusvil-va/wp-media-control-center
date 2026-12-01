@@ -57,14 +57,17 @@ class AuditItem(BaseModel):
     tineye_status: Optional[str] = ""
     tineye_match_count: Optional[Any] = None
     tineye_evidence_url: Optional[str] = ""
+    tineye_summary: Optional[str] = ""
     lens_status: Optional[str] = ""
     lens_match_count: Optional[Any] = None
     lens_evidence_url: Optional[str] = ""
+    lens_summary: Optional[str] = ""
     blocker_type: Optional[str] = ""
     blocker_reason: Optional[str] = ""
     human_action_required: bool = False
     screenshot_url: Optional[str] = ""
     search_attempted_at: Optional[str] = ""
+    evidence_reviewed: bool = False
 
 
 class CsvImportRequest(BaseModel):
@@ -99,6 +102,10 @@ class ReverseSearchResult(BaseModel):
     search_attempted_at: Optional[str] = ""
     source_match: Optional[str] = ""
     reason: Optional[str] = ""
+
+
+class ExportRequest(BaseModel):
+    items: List[AuditItem] = Field(default_factory=list)
 
 
 def clean_site_url(url: str) -> str:
@@ -425,6 +432,24 @@ async def reverse_search_batch(payload: ReverseSearchRequest):
         "deletion_enabled": False,
         "items": prepared,
     }
+
+
+@app.post("/api/export/validate")
+async def validate_export(payload: ExportRequest):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="At least one item is required")
+
+    blocked = []
+    for item in payload.items:
+        reviewed = item.evidence_reviewed
+        both_have_results = bool(item.tineye_status and item.lens_status and item.tineye_status != "Not run" and item.lens_status != "Not run")
+        human_blocked = item.human_action_required and bool(item.blocker_type and item.blocker_reason)
+        if not (reviewed or both_have_results or human_blocked):
+            blocked.append({"media_url": item.media_url, "reason": "TinEye and Google Lens review evidence are incomplete; human review or exact blocker details are required before export."})
+
+    if blocked:
+        return {"ok": False, "export_allowed": False, "blocked_count": len(blocked), "blocked": blocked}
+    return {"ok": True, "export_allowed": True, "reviewed_count": len(payload.items)}
 
 
 if not os.getenv("VERCEL"):
