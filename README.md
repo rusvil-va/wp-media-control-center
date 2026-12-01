@@ -1,5 +1,9 @@
 # WP Media Control Center
 
+## Version 1.1
+
+Version 1.1 adds browser-assisted TinEye/Google Lens queueing, evidence fields, exact automation blocker reporting, and `Human Action Required` status. Automated deletion remains disabled. Roll back with `git switch master` or `git checkout v1.0.0` for the original 1.0 code.
+
 A zero-build, Vercel-deployable control application for managing WordPress Media Library images, triaging TinEye and Google Lens evidence, logging decisions in Google Sheets, and deleting confirmed removals. Dedicated website auditing can remain in a separate application.
 
 The FastAPI process serves both `/api/*` and the dashboard from `public/index.html`. Open `http://127.0.0.1:8000/` locally. In Vercel deployment, `/api/*` and `/` share the same origin.

@@ -1,7 +1,7 @@
 import os
 import re
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="WP Media Control Center", version="1.0.0")
+app = FastAPI(title="WP Media Control Center", version="1.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -19,7 +19,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-VALID_STATUSES = {"Deleted", "Retained", "For Review", "In Progress", "Issue Deleting"}
+VALID_STATUSES = {"Deleted", "Retained", "For Review", "In Progress", "Issue Deleting", "Human Action Required"}
 
 
 class SyncRequest(BaseModel):
@@ -54,6 +54,17 @@ class AuditItem(BaseModel):
     caption: Optional[str] = ""
     image_meta: Optional[Dict[str, Any]] = None
     use_ai_reason: bool = False
+    tineye_status: Optional[str] = ""
+    tineye_match_count: Optional[Any] = None
+    tineye_evidence_url: Optional[str] = ""
+    lens_status: Optional[str] = ""
+    lens_match_count: Optional[Any] = None
+    lens_evidence_url: Optional[str] = ""
+    blocker_type: Optional[str] = ""
+    blocker_reason: Optional[str] = ""
+    human_action_required: bool = False
+    screenshot_url: Optional[str] = ""
+    search_attempted_at: Optional[str] = ""
 
 
 class CsvImportRequest(BaseModel):
@@ -66,6 +77,28 @@ class AuditLogRequest(BaseModel):
     n8n_webhook_url: Optional[str] = ""
     use_ai_reason: bool = False
     items: List[AuditItem] = Field(default_factory=list)
+
+
+class ReverseSearchRequest(BaseModel):
+    items: List[AuditItem] = Field(default_factory=list)
+    n8n_webhook_url: Optional[str] = ""
+
+
+class ReverseSearchResult(BaseModel):
+    media_url: str
+    tineye_status: Optional[str] = ""
+    tineye_match_count: Optional[Any] = None
+    tineye_evidence_url: Optional[str] = ""
+    lens_status: Optional[str] = ""
+    lens_match_count: Optional[Any] = None
+    lens_evidence_url: Optional[str] = ""
+    blocker_type: Optional[str] = ""
+    blocker_reason: Optional[str] = ""
+    human_action_required: bool = False
+    screenshot_url: Optional[str] = ""
+    search_attempted_at: Optional[str] = ""
+    source_match: Optional[str] = ""
+    reason: Optional[str] = ""
 
 
 def clean_site_url(url: str) -> str:
@@ -310,6 +343,16 @@ async def audit_log(payload: AuditLogRequest):
         return {"ok": True, "logged": len(prepared), "result": result}
 
 
+@app.post("/api/reverse-search/result")
+async def reverse_search_result(result: ReverseSearchResult):
+    row = result.model_dump() if hasattr(result, "model_dump") else result.dict()
+    if row.get("human_action_required"):
+        row["status"] = "Human Action Required"
+    else:
+        row["status"] = "For Review"
+    return {"ok": True, "status": row["status"], "media_url": row["media_url"], "blocker_type": row.get("blocker_type", ""), "blocker_reason": row.get("blocker_reason", "")}
+
+
 @app.post("/api/csv/import")
 async def import_csv(payload: CsvImportRequest):
     if not payload.items:
@@ -358,6 +401,30 @@ async def import_csv(payload: CsvImportRequest):
                 raise HTTPException(status_code=502, detail=f"Could not import CSV rows into Google Sheets: {exc}")
 
     return {"ok": True, "imported": len(normalized), "items": normalized}
+
+
+@app.post("/api/reverse-search/batch")
+async def reverse_search_batch(payload: ReverseSearchRequest):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="At least one item is required")
+
+    prepared = []
+    for item in payload.items:
+        row = item.model_dump() if hasattr(item, "model_dump") else item.dict()
+        row["tineye_status"] = row.get("tineye_status") or "Ready for Browser Automation"
+        row["lens_status"] = row.get("lens_status") or "Ready for Browser Automation"
+        row["tineye_evidence_url"] = f"https://www.tineye.com/search?url={quote(item.media_url, safe=':/?=&')}"
+        row["lens_evidence_url"] = f"https://lens.google.com/uploadbyurl?url={quote(item.media_url, safe=':/?=&')}"
+        row["status"] = "In Progress"
+        prepared.append(row)
+
+    return {
+        "ok": True,
+        "queued": len(prepared),
+        "worker": "browser-assisted",
+        "deletion_enabled": False,
+        "items": prepared,
+    }
 
 
 if not os.getenv("VERCEL"):

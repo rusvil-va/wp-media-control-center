@@ -31,7 +31,7 @@ function doPost(e) {
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = getOrCreateSheet_(ss);
-    const headers = ['Media URL','Site URL','Media ID','WP Admin Link','Filename','Width','Height','Upload Date','Alt Text','Caption','Camera','Copyright','Credit','Software','Status','Suggested Rule','Source Match','Reason','Raw Notes','Page/Location URL','Last Updated'];
+    const headers = ['Media URL','Site URL','Media ID','WP Admin Link','Filename','Width','Height','Upload Date','Alt Text','Caption','Camera','Copyright','Credit','Software','Status','Suggested Rule','Source Match','Reason','Raw Notes','Page/Location URL','TinEye Status','TinEye Match Count','TinEye Evidence URL','Lens Status','Lens Match Count','Lens Evidence URL','Blocker Type','Blocker Reason','Human Action Required','Screenshot URL','Search Attempted At','Last Updated'];
     ensureHeaders_(sheet, headers);
 
     const values = sheet.getDataRange().getDisplayValues();
@@ -51,7 +51,8 @@ function doPost(e) {
         item.media_url || '', item.site_url || '', item.media_id || '', item.wp_admin_link || '', item.filename || '',
         item.width || '', item.height || '', item.upload_date || '', item.alt_text || '', item.caption || '',
         meta.camera || '', meta.copyright || '', meta.credit || '', meta.software || '',
-        item.status || 'In Progress', item.suggested_rule || '', item.source_match || '', item.reason || '', item.raw_notes || '', item.page_location_url || '', new Date()
+        item.status || 'In Progress', item.suggested_rule || '', item.source_match || '', item.reason || '', item.raw_notes || '', item.page_location_url || '',
+        item.tineye_status || '', item.tineye_match_count || '', item.tineye_evidence_url || '', item.lens_status || '', item.lens_match_count || '', item.lens_evidence_url || '', item.blocker_type || '', item.blocker_reason || '', item.human_action_required ? 'Yes' : 'No', item.screenshot_url || '', item.search_attempted_at || '', new Date()
       ];
       const rowNumber = urlToRow.get(String(item.media_url || '').trim());
       if (rowNumber) {
