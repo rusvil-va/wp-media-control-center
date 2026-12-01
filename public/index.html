@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WP Media Control Center</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>[x-cloak]{display:none!important}.thumb{height:150px}.card-selected{box-shadow:0 0 0 3px #2563eb}</style>
+</head>
+<body class="bg-slate-100 text-slate-900" x-data="auditApp()" x-init="init()" @keydown.window="shortcuts($event)">
+<div class="max-w-[1500px] mx-auto p-3 md:p-5">
+  <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div><h1 class="text-2xl font-bold">WordPress Media Control Center</h1><p class="text-sm text-slate-500">Human review for TinEye and Google Lens evidence</p></div>
+    <button @click="webhooksOpen=!webhooksOpen" class="rounded-lg border bg-white px-3 py-2 text-sm font-semibold">Webhooks Config</button>
+  </header>
+
+  <section class="mb-4 rounded-xl border bg-white p-4 shadow-sm">
+    <div class="grid gap-3 md:grid-cols-[1fr_220px_220px_auto]">
+      <input x-model="login.siteUrl" class="rounded-lg border p-2.5" placeholder="https://example.com">
+      <input x-model="login.username" class="rounded-lg border p-2.5" placeholder="Username">
+      <input x-model="login.password" type="password" class="rounded-lg border p-2.5" placeholder="Application Password">
+      <button @click="connect" :disabled="loading" class="rounded-lg bg-blue-700 px-4 py-2.5 font-semibold text-white disabled:opacity-50">
+        <span x-show="!loading">Connect & Scrape Media</span><span x-show="loading">Loading <span x-text="progress"></span></span>
+      </button>
+    </div>
+  </section>
+
+  <section x-show="webhooksOpen" x-cloak x-transition class="mb-4 grid gap-3 rounded-xl border bg-white p-4 shadow-sm md:grid-cols-2">
+    <div><label class="mb-1 block text-xs font-bold uppercase text-slate-500">Google Apps Script URL</label><input x-model="appsScriptUrl" @change="saveConfig" class="w-full rounded-lg border p-2"></div>
+    <div><label class="mb-1 block text-xs font-bold uppercase text-slate-500">Self-hosted n8n Webhook URL</label><input x-model="n8nUrl" @change="saveConfig" class="w-full rounded-lg border p-2"></div>
+  </section>
+
+  <nav class="mb-4 flex flex-wrap gap-2">
+    <template x-for="site in sites" :key="site.siteUrl"><button @click="switchSite(site)" :class="activeSite===site.siteUrl?'bg-blue-700 text-white':'bg-white border'" class="rounded-full px-3 py-1.5 text-sm" x-text="host(site.siteUrl)"></button></template>
+  </nav>
+
+  <section class="mb-4 rounded-xl border bg-white p-3 shadow-sm">
+    <div class="grid gap-2 lg:grid-cols-[180px_180px_160px_1fr_auto]">
+      <select x-model="filter.status" @change="resetFilters()" class="rounded-lg border p-2"><template x-for="v in statuses"><option x-text="v"></option></template></select>
+      <select x-model="filter.rule" @change="resetFilters()" class="rounded-lg border p-2"><option>All</option><option>Retain Suggested</option><option>Delete Suggested</option></select>
+      <label class="flex items-center gap-2 rounded-lg border px-3 text-sm"><input type="checkbox" x-model="filter.hideSmall" @change="resetFilters()"> Hide &lt;250px</label>
+      <input x-model="filter.search" @input="resetFilters()" class="rounded-lg border p-2" placeholder="Filename or URL search">
+      <div class="flex gap-2">
+        <input id="csvImport" type="file" accept=".csv,text/csv" class="hidden" @change="importCSV($event)">
+        <button @click="document.getElementById('csvImport').click()" class="rounded-lg border px-3 py-2 text-sm font-semibold">Import CSV</button>
+        <button @click="exportCSV" class="rounded-lg border px-3 py-2 text-sm font-semibold">Export CSV</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="mb-4 flex flex-wrap gap-2 rounded-xl border bg-white p-3 shadow-sm">
+    <button @click="openBatch('tineye')" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Batch Open Next 10 in TinEye</button>
+    <button @click="openBatch('lens')" class="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white">Batch Open Next 10 in Google Lens</button>
+    <button @click="bulkRetain" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white">Bulk Mark Visible as Retained</button>
+  </section>
+
+  <div x-show="notice" x-cloak class="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm" x-text="notice"></div>
+  <div x-show="error" x-cloak class="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" x-text="error"></div>
+
+  <div class="mb-3 text-sm text-slate-500"><span x-text="filtered.length"></span> matching images · Page <span x-text="page"></span> of <span x-text="pageCount"></span></div>
+  <main class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <template x-for="(item,index) in paged" :key="item.media_id+'-'+item.media_url">
+      <article :class="selectedIndex===index?'card-selected':''" class="overflow-hidden rounded-xl border bg-white shadow-sm">
+        <div class="relative bg-slate-200"><img :src="item.media_url" :alt="item.filename" class="thumb w-full object-contain" loading="lazy"><span x-show="duplicates.has((item.filename||'').toLowerCase()) || duplicates.has(item.media_url)" class="absolute left-2 top-2 rounded bg-amber-500 px-2 py-1 text-xs font-bold text-white">Cross-Site / Filename duplicate</span></div>
+        <div class="p-4">
+          <h2 class="truncate font-bold" x-text="item.filename" :title="item.filename"></h2>
+          <p class="mt-1 text-xs text-slate-500"><span x-text="item.width||'?'"></span> × <span x-text="item.height||'?'"></span> · <span x-text="item.upload_date?.slice(0,10)"></span></p>
+          <div class="mt-2 flex flex-wrap gap-2 text-xs">
+            <span class="rounded bg-slate-100 px-2 py-1" x-text="item.suggested_rule"></span>
+            <span x-show="item.image_meta?.camera" class="rounded bg-violet-100 px-2 py-1" x-text="item.image_meta.camera"></span>
+            <span x-show="item.image_meta?.copyright" class="rounded bg-violet-100 px-2 py-1" x-text="item.image_meta.copyright"></span>
+          </div>
+          <a :href="item.wp_admin_link" target="_blank" class="mt-3 inline-block text-sm font-semibold text-blue-700">WP Media Library ↗</a>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button @click="openOne(item,'tineye')" class="rounded border px-2 py-2 text-sm">TinEye</button>
+            <button @click="openOne(item,'lens')" class="rounded border px-2 py-2 text-sm">Google Lens</button>
+          </div>
+          <label class="mt-3 block text-xs font-bold text-slate-500">Source Match</label>
+          <select x-model="item.source_match" class="mt-1 w-full rounded border p-2 text-sm"><option value="">Select source</option><option>Shutterstock</option><option>Imgur</option><option>Getty/Paid Stock</option><option>Pexels/Unsplash</option><option>AI Generated</option><option>Branded/Domain Owned</option><option>Other/Unknown</option></select>
+          <input x-model="item.raw_notes" class="mt-2 w-full rounded border p-2 text-sm" placeholder="Notes or raw reason">
+          <input x-model="item.page_location_url" class="mt-2 w-full rounded border p-2 text-sm" placeholder="Page / Location URL">
+          <label class="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" x-model="item.use_ai_reason"> Rephrase reason via n8n AI</label>
+          <div class="mt-3 grid grid-cols-2 gap-2">
+            <button @click="setStatus(item,'Retained')" class="rounded bg-emerald-600 px-2 py-2 text-sm font-semibold text-white">Retained</button>
+            <button @click="setStatus(item,'For Review')" class="rounded bg-amber-500 px-2 py-2 text-sm font-semibold">For Review</button>
+            <button @click="setStatus(item,'Deleted')" class="rounded bg-slate-700 px-2 py-2 text-sm font-semibold text-white">Deleted</button>
+            <button @click="setStatus(item,'Issue Deleting')" class="rounded bg-orange-600 px-2 py-2 text-sm font-semibold text-white">Issue Deleting</button>
+          </div>
+          <button @click="deleteWP(item)" class="mt-2 w-full rounded bg-red-700 px-2 py-2 text-sm font-semibold text-white">Delete from WP</button>
+        </div>
+      </article>
+    </template>
+  </main>
+
+  <div class="mt-5 flex justify-center gap-2"><button @click="page=Math.max(1,page-1)" :disabled="page===1" class="rounded border bg-white px-3 py-2 disabled:opacity-40">Previous</button><button @click="page=Math.min(pageCount,page+1)" :disabled="page>=pageCount" class="rounded border bg-white px-3 py-2 disabled:opacity-40">Next</button></div>
+</div>
+<script>
+function auditApp(){return{
+  login:{siteUrl:'',username:'',password:''}, activeSite:'',sites:[],items:[],appsScriptUrl:'',n8nUrl:'',webhooksOpen:false,loading:false,progress:'',notice:'',error:'',duplicates:new Set(),page:1,selectedIndex:0,batchOffset:0,
+  statuses:['All','In Progress','For Review','Retained','Deleted','Issue Deleting'],filter:{status:'All',rule:'All',hideSmall:false,search:''},
+  init(){this.sites=this.safeJSON('wpAuditSites',[]);this.appsScriptUrl=localStorage.getItem('wpAuditAppsScript')||'';this.n8nUrl=localStorage.getItem('wpAuditN8n')||'https://alpha.bsmlogin.com/webhook/wp-media-control-center-reason';this.items=this.safeJSON('wpAuditItems',[]);this.buildDuplicates();if(this.sites[0])this.switchSite(this.sites[0])},
+  safeJSON(key,fallback){try{const value=JSON.parse(localStorage.getItem(key)||'null');return Array.isArray(fallback)?(Array.isArray(value)?value:fallback):(value||fallback)}catch(e){localStorage.removeItem(key);return fallback}},
+  host(u){try{return new URL(u).hostname}catch(e){return u}},saveConfig(){localStorage.setItem('wpAuditAppsScript',this.appsScriptUrl);localStorage.setItem('wpAuditN8n',this.n8nUrl)},
+  async connect(){this.error='';this.notice='';if(!this.login.siteUrl||!this.login.username||!this.login.password){this.error='Enter the site URL, username, and Application Password.';return}this.loading=true;this.progress='0%';try{const r=await fetch('/api/wp/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_url:this.login.siteUrl,username:this.login.username,password:this.login.password,apps_script_url:this.appsScriptUrl})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||d.error||'Sync failed');this.progress=d.count+' images';this.items=d.items.map(i=>({...i,use_ai_reason:false}));this.activeSite=d.site_url;const found=this.sites.findIndex(s=>s.siteUrl===d.site_url);const site={siteUrl:d.site_url,username:this.login.username,password:this.login.password,count:d.count};if(found>=0)this.sites[found]=site;else this.sites.push(site);localStorage.setItem('wpAuditSites',JSON.stringify(this.sites));this.saveItems();this.buildDuplicates();this.notice=`Synced ${d.count} images from ${this.host(d.site_url)}.`}catch(e){this.error=e.message||String(e)}finally{this.loading=false}},
+  switchSite(s){this.activeSite=s.siteUrl;this.login={siteUrl:s.siteUrl,username:s.username,password:s.password};this.items=this.safeJSON('wpAuditItems:'+s.siteUrl,[]);this.page=1;this.selectedIndex=0;this.batchOffset=0},
+  saveItems(){localStorage.setItem('wpAuditItems',JSON.stringify(this.items));if(this.activeSite)localStorage.setItem('wpAuditItems:'+this.activeSite,JSON.stringify(this.items))},buildDuplicates(){const seenNames=new Map(),seenUrls=new Map(),names=new Set(),urls=new Set();this.sites.forEach(s=>{const cached=this.safeJSON('wpAuditItems:'+s.siteUrl,[]);cached.forEach(i=>{const name=(i.filename||'').toLowerCase();if(name){if(seenNames.has(name)&&seenNames.get(name)!==s.siteUrl)names.add(name);seenNames.set(name,s.siteUrl)}if(i.media_url){if(seenUrls.has(i.media_url)&&seenUrls.get(i.media_url)!==s.siteUrl)urls.add(i.media_url);seenUrls.set(i.media_url,s.siteUrl)}})});this.duplicates=new Set([...names,...urls])},
+  get filtered(){let a=this.items.filter(i=>!this.activeSite||i.site_url===this.activeSite);if(this.filter.status!=='All')a=a.filter(i=>i.status===this.filter.status);if(this.filter.rule!=='All')a=a.filter(i=>i.suggested_rule===this.filter.rule);if(this.filter.hideSmall)a=a.filter(i=>(i.width||0)>=250&&(i.height||0)>=250);const q=this.filter.search.toLowerCase();if(q)a=a.filter(i=>((i.filename||'')+' '+(i.media_url||'')).toLowerCase().includes(q));if(this.page>Math.max(1,Math.ceil(a.length/30)))this.page=Math.max(1,Math.ceil(a.length/30));return a},
+  get pageCount(){return Math.max(1,Math.ceil(this.filtered.length/30))},get paged(){return this.filtered.slice((this.page-1)*30,this.page*30)},
+  openOne(item,type){window.open(type==='tineye'?`https://www.tineye.com/search?url=${encodeURIComponent(item.media_url)}`:`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(item.media_url)}`,'_blank','noopener')},
+  openBatch(type){const batch=this.filtered.slice(this.batchOffset,this.batchOffset+10);batch.forEach(i=>this.openOne(i,type));this.batchOffset=(this.batchOffset+10)%Math.max(10,this.filtered.length)},
+  async setStatus(item,status){item.status=status;this.saveItems();await this.logItems([item])},
+  async logItems(items){if(!this.appsScriptUrl){this.notice='Status updated locally. Configure the Google Apps Script URL to sync.';return}try{const r=await fetch('/api/audit/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apps_script_url:this.appsScriptUrl,n8n_webhook_url:this.n8nUrl,use_ai_reason:items.some(i=>i.use_ai_reason),items})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||'Log failed');this.notice=`Synced ${d.logged} audit record(s).`}catch(e){this.error=e.message||String(e)}},
+  async bulkRetain(){const visible=this.paged;visible.forEach(i=>i.status='Retained');this.saveItems();await this.logItems(visible)},
+  async deleteWP(item){if(!confirm(`Delete ${item.filename} from WordPress? This is permanent.`))return;const site=this.sites.find(s=>s.siteUrl===item.site_url)||this.login;try{const r=await fetch('/api/wp/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_url:item.site_url,username:site.username,password:site.password,media_id:item.media_id})});const d=await this.parseResponse(r);item.status=d.status;item.error=d.error||'';this.saveItems();await this.logItems([item]);this.notice=d.status==='Deleted'?'Deleted from WordPress.':'WordPress delete failed; logged as Issue Deleting.'}catch(e){this.error=e.message||String(e)}},
+  shortcuts(e){if(e.target.matches('input,textarea,select'))return;const item=this.paged[this.selectedIndex];if(!item)return;if(e.key==='1')this.setStatus(item,'Retained');if(e.key==='2'){this.openOne(item,'tineye');this.openOne(item,'lens')}if(e.key==='3')this.setStatus(item,'Deleted')},
+  parseCSV(text){const rows=[];let row=[],value='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){value+='"';i++}else quoted=!quoted}else if(c===','&&!quoted){row.push(value);value=''}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(value);if(row.some(v=>v.trim()))rows.push(row);row=[];value=''}else value+=c}row.push(value);if(row.some(v=>v.trim()))rows.push(row);if(!rows.length)return[];const headers=rows.shift().map(h=>h.trim().replace(/^\ufeff/,''));return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[h,(values[i]||'').trim()])))},
+  async importCSV(event){const file=event.target.files&&event.target.files[0];if(!file)return;this.error='';try{const text=await file.text();const rows=this.parseCSV(text);if(!rows.length)throw new Error('The CSV has no recognizable rows');const r=await fetch('/api/csv/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apps_script_url:this.appsScriptUrl,items:rows})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||'CSV import failed');let matched=0;d.items.forEach(imported=>{let item=this.items.find(i=>i.media_url===imported.media_url||(imported.filename&&i.filename===imported.filename));if(!item){item={...imported,width:imported.width||null,height:imported.height||null,image_meta:{},suggested_rule:imported.suggested_rule||'No Suggestion'};this.items.push(item)}else{Object.keys(imported).forEach(k=>{if(imported[k]!==''&&imported[k]!=null)item[k]=imported[k]})}matched++});this.saveItems();this.buildDuplicates();this.notice=`Imported ${d.imported} CSV row(s); ${matched} matched or added locally.`;event.target.value=''}catch(e){this.error=e.message||String(e)}},
+  exportCSV(){const rows=[['media_id','media_url','filename','width','height','status','suggested_rule','source_match','reason','raw_notes','page_location_url','site_url','wp_admin_link'],...this.filtered.map(i=>[i.media_id,i.media_url,i.filename,i.width,i.height,i.status,i.suggested_rule,i.source_match,i.reason||'',i.raw_notes||'',i.page_location_url||'',i.site_url,i.wp_admin_link])];const csv=rows.map(r=>r.map(v=>'"'+String(v||'').replaceAll('"','""')+'"').join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='wp-media-control-center.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)},
+  async parseResponse(response){const text=await response.text();try{return JSON.parse(text)}catch(e){const clean=text.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,300);throw new Error(clean?`Server returned HTTP ${response.status}: ${clean}`:`Server returned HTTP ${response.status} with a non-JSON response`)}}
+}};
+</script>
+</body></html>

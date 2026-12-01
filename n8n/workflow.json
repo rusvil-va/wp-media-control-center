@@ -1,0 +1,94 @@
+{
+  "name": "WP Media Control Center Reason Rephraser",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wp-media-control-center-reason",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "wp-media-control-center-reason"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "Write exactly one concise, neutral media-audit reason. Do not assert infringement or legal ownership.\n\nSite: {{ $json.site_url || '' }}\nMedia URL: {{ $json.media_url || '' }}\nStatus: {{ $json.status || 'In Progress' }}\nSource match: {{ $json.source_match || 'Unknown' }}\nNotes: {{ $json.raw_notes || 'None' }}"
+      },
+      "id": "llm-chain",
+      "name": "Basic LLM Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "openai-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [480, 520],
+      "credentials": {
+        "openAiApi": {
+          "id": "U4Kef02Y1bFuNLHD",
+          "name": "OpenAI account - from SEO Content Gen"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item=$input.first().json; const raw=item.output ?? item.text ?? item.response ?? item.message?.content ?? ''; const reason=String(raw).trim().replace(/\\s+/g,' ').slice(0,500); return [{json:{reason:reason || 'Audit evidence requires human review.'}}];"
+      },
+      "id": "clean",
+      "name": "Clean Reason",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { reason: $json.reason } }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [980, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [[{"node":"Basic LLM Chain","type":"main","index":0}]]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{"node":"Basic LLM Chain","type":"ai_languageModel","index":0}]]
+    },
+    "Basic LLM Chain": {
+      "main": [[{"node":"Clean Reason","type":"main","index":0}]]
+    },
+    "Clean Reason": {
+      "main": [[{"node":"Respond to Webhook","type":"main","index":0}]]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "versionId": "2",
+  "meta": {"templateCredsSetupCompleted": true}
+}
