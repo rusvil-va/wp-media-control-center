@@ -84,7 +84,7 @@ async def run_check(provider: str, url: str, payload: CheckRequest, wait_seconds
 
             copyright_response = ""
             if provider == "lens" and payload.copyright_prompt:
-                selectors = ['textarea', 'input[type="text"]', '[contenteditable="true"]']
+                selectors = ['textarea', 'input[type="text"]', '[role="textbox"]', '[contenteditable="true"]']
                 for selector in selectors:
                     try:
                         element = page.locator(selector).first

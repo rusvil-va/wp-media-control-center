@@ -52,7 +52,7 @@ function doPost(e) {
         item.width || '', item.height || '', item.upload_date || '', item.alt_text || '', item.caption || '',
         meta.camera || '', meta.copyright || '', meta.credit || '', meta.software || '',
         item.status || 'In Progress', item.suggested_rule || '', item.source_match || '', item.reason || '', item.raw_notes || '', item.page_location_url || '',
-        item.tineye_status || '', item.tineye_match_count || '', item.tineye_evidence_url || '', item.tineye_summary || '', item.lens_status || '', item.lens_match_count || '', item.lens_evidence_url || '', item.lens_summary || '', item.blocker_type || '', item.blocker_reason || '', item.human_action_required ? 'Yes' : 'No', item.screenshot_url || '', item.search_attempted_at || '', item.evidence_reviewed ? 'Yes' : 'No', new Date()
+        item.tineye_status || '', item.tineye_match_count || '', item.tineye_evidence_url || '', item.tineye_summary || '', item.lens_status || '', item.lens_match_count || '', item.lens_evidence_url || '', item.lens_summary || '', item.lens_copyright_response || '', item.blocker_type || '', item.blocker_reason || '', item.human_action_required ? 'Yes' : 'No', item.screenshot_url || '', item.search_attempted_at || '', item.evidence_reviewed ? 'Yes' : 'No', new Date()
       ];
       const rowNumber = urlToRow.get(String(item.media_url || '').trim());
       if (rowNumber) {
