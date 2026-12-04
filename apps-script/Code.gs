@@ -31,7 +31,7 @@ function doPost(e) {
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = getOrCreateSheet_(ss);
-    const headers = ['Media URL','Site URL','Media ID','WP Admin Link','Filename','Width','Height','Upload Date','Alt Text','Caption','Camera','Copyright','Credit','Software','Status','Suggested Rule','Source Match','Reason','Raw Notes','Page/Location URL','TinEye Status','TinEye Match Count','TinEye Evidence URL','TinEye Summary','Lens Status','Lens Match Count','Lens Evidence URL','Lens Summary','Blocker Type','Blocker Reason','Human Action Required','Screenshot URL','Search Attempted At','Evidence Reviewed','Last Updated'];
+    const headers = ['Media URL','Site URL','Media ID','WP Admin Link','Filename','Width','Height','Upload Date','Alt Text','Caption','Camera','Copyright','Credit','Software','Status','Suggested Rule','Source Match','Reason','Raw Notes','Page/Location URL','TinEye Status','TinEye Match Count','TinEye Evidence URL','TinEye Summary','Lens Status','Lens Match Count','Lens Evidence URL','Lens Summary','Lens Copyright Response','Blocker Type','Blocker Reason','Human Action Required','Screenshot URL','Search Attempted At','Evidence Reviewed','Last Updated'];
     ensureHeaders_(sheet, headers);
 
     const values = sheet.getDataRange().getDisplayValues();

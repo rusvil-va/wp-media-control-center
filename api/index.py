@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="WP Media Control Center", version="1.3.0")
+app = FastAPI(title="WP Media Control Center", version="1.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -62,6 +62,7 @@ class AuditItem(BaseModel):
     lens_match_count: Optional[Any] = None
     lens_evidence_url: Optional[str] = ""
     lens_summary: Optional[str] = ""
+    lens_copyright_response: Optional[str] = ""
     blocker_type: Optional[str] = ""
     blocker_reason: Optional[str] = ""
     human_action_required: bool = False
@@ -230,7 +231,7 @@ async def sync_media(payload: SyncRequest):
                     "alt_text": alt,
                     "caption": caption,
                     "image_meta": meta,
-                    "suggested_rule": suggested,
+                    "suggested_rule": "Not Checked",
                     "status": "In Progress",
                     "source_match": "",
                     "reason": "",

@@ -32,6 +32,7 @@
   <section x-show="webhooksOpen" x-cloak x-transition class="mb-4 grid gap-3 rounded-xl border bg-white p-4 shadow-sm md:grid-cols-2">
     <div><label class="mb-1 block text-xs font-bold uppercase text-slate-500">Google Apps Script URL</label><input x-model="appsScriptUrl" @change="saveConfig" class="w-full rounded-lg border p-2"></div>
     <div><label class="mb-1 block text-xs font-bold uppercase text-slate-500">Self-hosted n8n Webhook URL</label><input x-model="n8nUrl" @change="saveConfig" class="w-full rounded-lg border p-2"></div>
+    <div><label class="mb-1 block text-xs font-bold uppercase text-slate-500">Browser Reverse-Search Worker URL (optional)</label><input x-model="reverseWorkerUrl" @change="saveConfig" class="w-full rounded-lg border p-2" placeholder="https://worker.example.com"></div>
   </section>
 
   <nav class="mb-4 flex flex-wrap gap-2">
@@ -59,6 +60,12 @@
     <button @click="queueReverseSearch" class="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white">Queue Browser Reverse Search</button>
   </section>
 
+  <section class="mb-4 flex flex-wrap gap-2 rounded-xl border bg-white p-3 shadow-sm">
+    <button @click="checkAllWithTineye" :disabled="searchRunning" class="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Check All with TinEye</button>
+    <button @click="checkAllWithLens" :disabled="searchRunning" class="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Check All with Google Lens</button>
+    <div x-show="searchRunning" class="flex min-w-[220px] items-center gap-2"><div class="h-2 flex-1 rounded bg-slate-200"><div class="h-2 rounded bg-blue-600" :style="'width:'+searchPercent+'%'" ></div></div><span class="text-xs font-bold" x-text="searchPercent+'%'+' · '+searchLabel"></span></div>
+  </section>
+
   <div x-show="notice" x-cloak class="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm" x-text="notice"></div>
   <div x-show="error" x-cloak class="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" x-text="error"></div>
 
@@ -78,21 +85,21 @@
           <a :href="item.wp_admin_link" target="_blank" class="mt-3 inline-block text-sm font-semibold text-blue-700">WP Media Library ↗</a>
           <div class="mt-3 grid grid-cols-2 gap-2">
             <button @click="openOne(item,'tineye')" class="rounded border px-2 py-2 text-sm">TinEye</button>
-            <button @click="openOne(item,'lens')" class="rounded border px-2 py-2 text-sm">Google Lens</button>
+            <button @click="openLensWithPrompt(item)" class="rounded border px-2 py-2 text-sm">Google Lens + Copyright Prompt</button>
           </div>
           <label class="mt-3 block text-xs font-bold text-slate-500">Source Match</label>
           <select x-model="item.source_match" class="mt-1 w-full rounded border p-2 text-sm"><option value="">Select source</option><option>Shutterstock</option><option>Imgur</option><option>Getty/Paid Stock</option><option>Pexels/Unsplash</option><option>AI Generated</option><option>Branded/Domain Owned</option><option>Other/Unknown</option></select>
           <input x-model="item.raw_notes" class="mt-2 w-full rounded border p-2 text-sm" placeholder="Notes or raw reason">
           <input x-model="item.page_location_url" class="mt-2 w-full rounded border p-2 text-sm" placeholder="Page / Location URL">
-          <textarea x-model="item.tineye_summary" class="mt-2 w-full rounded border p-2 text-sm" rows="2" placeholder="TinEye evidence summary"></textarea>
-          <textarea x-model="item.lens_summary" class="mt-2 w-full rounded border p-2 text-sm" rows="2" placeholder="Google Lens evidence summary"></textarea>
+          <textarea readonly x-model="item.tineye_summary" class="mt-2 w-full rounded border bg-slate-50 p-2 text-sm" rows="2" placeholder="TinEye result — populated sequentially"></textarea>
+          <textarea readonly x-model="item.lens_summary" class="mt-2 w-full rounded border bg-slate-50 p-2 text-sm" rows="2" placeholder="Google Lens result — populated sequentially"></textarea>
+          <textarea readonly x-model="item.lens_copyright_response" class="mt-2 w-full rounded border bg-slate-50 p-2 text-sm" rows="4" placeholder="Google Lens copyright response — populated sequentially"></textarea>
           <label class="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" x-model="item.evidence_reviewed"> TinEye and Google Lens evidence reviewed</label>
           <div class="mt-3 grid grid-cols-2 gap-2">
             <button @click="setStatus(item,'Retained')" class="rounded bg-emerald-600 px-2 py-2 text-sm font-semibold text-white">Retained</button>
             <button @click="setStatus(item,'For Review')" class="rounded bg-amber-500 px-2 py-2 text-sm font-semibold">For Review</button>
             <button @click="setStatus(item,'Deleted')" class="rounded bg-slate-700 px-2 py-2 text-sm font-semibold text-white">Deleted</button>
             <button @click="setStatus(item,'Issue Deleting')" class="rounded bg-orange-600 px-2 py-2 text-sm font-semibold text-white">Issue Deleting</button>
-            <button @click="setStatus(item,'Human Action Required')" class="rounded bg-red-600 px-2 py-2 text-sm font-semibold text-white">Human Action Required</button>
           </div>
           <button @click="deleteWP(item)" class="mt-2 w-full rounded bg-red-700 px-2 py-2 text-sm font-semibold text-white">Delete from WP</button>
           <div x-show="item.tineye_status || item.lens_status || item.blocker_reason" class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs">
@@ -112,9 +119,10 @@
 function auditApp(){
   return {
     login:{siteUrl:'',username:'',password:''},
-    activeSite:'', sites:[], items:[], appsScriptUrl:'', n8nUrl:'', webhooksOpen:false,
+    activeSite:'', sites:[], items:[], appsScriptUrl:'', n8nUrl:'', reverseWorkerUrl:'', webhooksOpen:false,
     loading:false, progress:'', notice:'', error:'', duplicates:new Set(), page:1,
     selectedIndex:0, batchOffset:0, sessionSeconds:0, sessionTimer:null, sessionPasswords:{},
+    searchRunning:false, searchPercent:0, searchLabel:'', searchProvider:'',
     statuses:['All','In Progress','For Review','Retained','Deleted','Issue Deleting','Human Action Required'],
     filter:{status:'All',rule:'All',hideSmall:false,search:''},
 
@@ -124,6 +132,7 @@ function auditApp(){
       this.appsScriptUrl=localStorage.getItem('wpAuditAppsScript')||'';
       const savedN8n=localStorage.getItem('wpAuditN8n')||'';
       this.n8nUrl=savedN8n.includes('/webhook-test/')?'https://alpha.bsmlogin.com/webhook/wp-media-control-center-reason':(savedN8n||'https://alpha.bsmlogin.com/webhook/wp-media-control-center-reason');
+      this.reverseWorkerUrl=localStorage.getItem('wpAuditReverseWorker')||'';
       this.items=this.safeJSON('wpAuditItems',[]);
       this.buildDuplicates();
       ['click','keydown','mousemove','touchstart','scroll'].forEach(event=>window.addEventListener(event,()=>this.touchSession(),{passive:true}));
@@ -131,7 +140,7 @@ function auditApp(){
     },
     safeJSON(key,fallback){try{const value=JSON.parse(localStorage.getItem(key)||'null');return Array.isArray(fallback)?(Array.isArray(value)?value:fallback):(value||fallback)}catch(e){localStorage.removeItem(key);return fallback}},
     host(u){try{return new URL(u).hostname}catch(e){return u}},
-    saveConfig(){localStorage.setItem('wpAuditAppsScript',this.appsScriptUrl);localStorage.setItem('wpAuditN8n',this.n8nUrl)},
+    saveConfig(){localStorage.setItem('wpAuditAppsScript',this.appsScriptUrl);localStorage.setItem('wpAuditN8n',this.n8nUrl);localStorage.setItem('wpAuditReverseWorker',this.reverseWorkerUrl)},
 
     async connect(){
       this.error=''; this.notice='';
@@ -140,7 +149,7 @@ function auditApp(){
       try{
         const r=await fetch('/api/wp/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_url:this.login.siteUrl,username:this.login.username,password:this.login.password,apps_script_url:this.appsScriptUrl})});
         const d=await this.parseResponse(r); if(!r.ok)throw new Error(d.detail||d.error||'Sync failed');
-        this.progress=d.count+' images'; this.items=d.items.map(i=>({...i,use_ai_reason:false,evidence_reviewed:false}));
+        this.progress=d.count+' images'; this.items=d.items.map(i=>({...i,use_ai_reason:false,evidence_reviewed:false,suggested_rule:'Not Checked'}));
         this.activeSite=d.site_url;
         const found=this.sites.findIndex(s=>s.siteUrl===d.site_url);
         const site={siteUrl:d.site_url,username:this.login.username};
@@ -164,25 +173,44 @@ function auditApp(){
     get pageCount(){return Math.max(1,Math.ceil(this.filtered.length/30))},
     get paged(){return this.filtered.slice((this.page-1)*30,this.page*30)},
     openOne(item,type){window.open(type==='tineye'?`https://www.tineye.com/search?url=${encodeURIComponent(item.media_url)}`:`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(item.media_url)}`,'_blank','noopener')},
+    async openLensWithPrompt(item){const prompt='Is this image copyright protected? Identify the likely creator or original source, any recognizable stock-brand or licensing source, and describe evidence for the license or ownership claim. Do not provide formal legal advice.';try{await navigator.clipboard.writeText(prompt);this.notice='Google Lens opened. Paste the copied copyright question into Lens after the image loads.'}catch(e){this.notice='Google Lens opened. Copyright question: '+prompt}this.openOne(item,'lens')},
     openBatch(type){const batch=this.filtered.slice(this.batchOffset,this.batchOffset+10);batch.forEach(i=>this.openOne(i,type));this.batchOffset=(this.batchOffset+10)%Math.max(10,this.filtered.length)},
 
-    async setStatus(item,status){item.status=status;this.saveItems();await this.logItems([item])},
-    async logItems(items){if(!this.appsScriptUrl){this.notice='Status updated locally. Configure the Google Apps Script URL to sync.';return}try{const r=await fetch('/api/audit/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apps_script_url:this.appsScriptUrl,n8n_webhook_url:this.n8nUrl,use_ai_reason:items.some(i=>i.use_ai_reason),items})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||'Log failed');this.notice=`Synced ${d.logged} audit record(s).`}catch(e){this.error=e.message||String(e)}},
+    async checkOneSequential(item,provider){
+      if(!this.reverseWorkerUrl){
+        item[provider+'_status']='Human Action Required';item.blocker_type='Worker not configured';item.blocker_reason=`${provider==='lens'?'Google Lens':'TinEye'} automation is unavailable; configure a Browser Reverse-Search Worker or open the result manually.`;item.human_action_required=true;item.suggested_rule='';item.status='Human Action Required';this.openOne(item,provider==='lens'?'lens':'tineye');return false;
+      }
+      for(let attempt=1;attempt<=2;attempt++){
+        try{
+          const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),45000);
+          const workerBase=this.reverseWorkerUrl.replace(/\s/g,'').replace(/\/+$/,'');
+          const r=await fetch(workerBase+'/check/'+provider,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media_url:item.media_url,filename:item.filename,copyright_prompt:'Is this image copyright protected? Identify the likely creator or original source, recognizable stock-brand or licensing source, and evidence for ownership or license.'}),signal:controller.signal});
+          clearTimeout(timer);const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||d.error||d.blocker_reason||`HTTP ${r.status}`);
+          item[provider+'_status']='Checked';item.search_attempted_at=new Date().toISOString();
+          if(provider==='tineye'){item.tineye_summary=d.summary||d.result||'';item.tineye_match_count=d.match_count??null;item.tineye_evidence_url=d.evidence_url||item.tineye_evidence_url||''}
+          else{item.lens_summary=d.summary||d.result||'';item.lens_copyright_response=d.copyright_response||d.summary||'';item.lens_match_count=d.match_count??null;item.lens_evidence_url=d.evidence_url||item.lens_evidence_url||''}
+          item.blocker_type='';item.blocker_reason='';item.human_action_required=!!d.human_action_required;
+          if(d.human_action_required){item.status='Human Action Required';item.blocker_type=d.blocker_type||'Human review required';item.blocker_reason=d.blocker_reason||d.summary||'Exact review reason was not returned.'}
+          else if(item.tineye_status==='Checked'&&item.lens_status==='Checked'){item.evidence_reviewed=true;item.status='For Review';item.suggested_rule='For Human Review'}
+          return true;
+        }catch(e){
+          const reason=String(e.message||e);const lower=reason.toLowerCase();
+          if(attempt<2&&(lower.includes('timeout')||lower.includes('network')||lower.includes('abort')||lower.includes('failed'))){await new Promise(resolve=>setTimeout(resolve,2500));continue}
+          item[provider+'_status']='Human Action Required';item.blocker_type=lower.includes('captcha')?'CAPTCHA':lower.includes('login')?'Login required':lower.includes('timeout')||lower.includes('abort')?'Timeout':lower.includes('blocked')?'Bot blocked':lower.includes('unsupported')?'Unsupported image':'Worker or service error';item.blocker_reason=reason;item.human_action_required=true;item.status='Human Action Required';item.suggested_rule='';item.search_attempted_at=new Date().toISOString();this.openOne(item,provider==='lens'?'lens':'tineye');return false;
+        }
+      }
+    },
 
-    async bulkRetain(){const visible=this.paged;visible.forEach(i=>i.status='Retained');this.saveItems();await this.logItems(visible)},
-    async queueReverseSearch(){if(!this.filtered.length){this.notice='No items match the current filters.';return}try{const r=await fetch('/api/reverse-search/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({n8n_webhook_url:this.n8nUrl,items:this.filtered.slice(0,30)})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||'Reverse-search queue failed');d.items.forEach(update=>{const item=this.items.find(i=>i.media_url===update.media_url);if(item)Object.assign(item,update)});this.saveItems();this.notice=`Queued ${d.queued} item(s) for browser-assisted TinEye and Google Lens review. Deletion remains disabled.`}catch(e){this.error=e.message||String(e)}},
-
-    async deleteWP(item){if(!confirm(`Delete ${item.filename} from WordPress? This is permanent.`))return;const password=this.sessionPasswords[item.site_url]||'';if(!password){this.error='Session expired. Re-enter the WordPress Application Password.';return}try{const r=await fetch('/api/wp/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_url:item.site_url,username:this.sites.find(s=>s.siteUrl===item.site_url)?.username||this.login.username,password,media_id:item.media_id})});const d=await this.parseResponse(r);item.status=d.status;item.error=d.error||'';this.saveItems();await this.logItems([item]);this.notice=d.status==='Deleted'?'Deleted from WordPress.':'WordPress delete failed; logged as Issue Deleting.'}catch(e){this.error=e.message||String(e)}},
-
-    shortcuts(e){if(e.target.matches('input,textarea,select'))return;const item=this.paged[this.selectedIndex];if(!item)return;if(e.key==='1')this.setStatus(item,'Retained');if(e.key==='2'){this.openOne(item,'tineye');this.openOne(item,'lens')}if(e.key==='3')this.setStatus(item,'Deleted')},
-
-    parseCSV(text){const rows=[];let row=[],value='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){value+='"';i++}else quoted=!quoted}else if(c===','&&!quoted){row.push(value);value=''}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(value);if(row.some(v=>v.trim()))rows.push(row);row=[];value=''}else value+=c}row.push(value);if(row.some(v=>v.trim()))rows.push(row);if(!rows.length)return[];const headers=rows.shift().map(h=>h.trim().replace(/^\ufeff/,''));return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[h,(values[i]||'').trim()])))},
-    async importCSV(event){const file=event.target.files&&event.target.files[0];if(!file)return;this.error='';try{const text=await file.text();const rows=this.parseCSV(text);if(!rows.length)throw new Error('The CSV has no recognizable rows');const r=await fetch('/api/csv/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apps_script_url:this.appsScriptUrl,items:rows})});const d=await this.parseResponse(r);if(!r.ok)throw new Error(d.detail||'CSV import failed');d.items.forEach(imported=>{let item=this.items.find(i=>i.media_url===imported.media_url||(imported.filename&&i.filename===imported.filename));if(!item){item={...imported,width:imported.width||null,height:imported.height||null,image_meta:{},suggested_rule:imported.suggested_rule||'No Suggestion'};this.items.push(item)}else Object.keys(imported).forEach(k=>{if(imported[k]!==''&&imported[k]!=null)item[k]=imported[k]})});this.saveItems();this.buildDuplicates();this.notice=`Imported ${d.imported} CSV row(s).`;event.target.value=''}catch(e){this.error=e.message||String(e)}},
-
-    exportCSV(){const blocked=this.filtered.filter(i=>!i.evidence_reviewed&&!i.human_action_required&&(!i.tineye_summary||!i.lens_summary));if(blocked.length){this.error=`Export blocked: ${blocked.length} image(s) lack reviewed evidence or an exact blocker.`;return}const rows=[['media_id','media_url','filename','width','height','status','suggested_rule','source_match','reason','raw_notes','page_location_url','tineye_summary','lens_summary','tineye_status','lens_status','blocker_type','blocker_reason','human_action_required','evidence_reviewed','site_url','wp_admin_link'],...this.filtered.map(i=>[i.media_id,i.media_url,i.filename,i.width,i.height,i.status,i.suggested_rule,i.source_match,i.reason||'',i.raw_notes||'',i.page_location_url||'',i.tineye_summary||'',i.lens_summary||'',i.tineye_status||'',i.lens_status||'',i.blocker_type||'',i.blocker_reason||'',i.human_action_required?'Yes':'No',i.evidence_reviewed?'Yes':'No',i.site_url,i.wp_admin_link])];const csv=rows.map(r=>r.map(v=>'"'+String(v||'').replaceAll('"','""')+'"').join(',')).join('\n');const blob=new Blob([csv],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='wp-media-control-center.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)},
-
-    async parseResponse(response){const text=await response.text();try{return JSON.parse(text)}catch(e){const clean=text.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,300);throw new Error(clean?`Server returned HTTP ${response.status}: ${clean}`:`Server returned HTTP ${response.status} with a non-JSON response`)}}
-  };
+    async checkAllWith(provider){
+      const items=this.filtered.slice();if(!items.length){this.notice='No matching images to check.';return}if(this.searchRunning)return;
+      this.searchRunning=true;this.searchPercent=0;this.searchProvider=provider;this.searchLabel=`Checking ${provider==='lens'?'Google Lens':'TinEye'}`;
+      for(let i=0;i<items.length;i++){const item=items[i];this.searchPercent=Math.round((i/items.length)*100);await this.checkOneSequential(item,provider);this.saveItems();await new Promise(resolve=>setTimeout(resolve,3500))}
+      this.searchPercent=100;this.searchRunning=false;this.searchLabel='Complete';this.buildDuplicates();this.saveItems();this.notice=`${provider==='lens'?'Google Lens':'TinEye'} check completed sequentially. Items needing review are marked Human Action Required.`;
+    },
+    async checkAllWithTineye(){await this.checkAllWith('tineye')},
+    async checkAllWithLens(){await this.checkAllWith('lens')},
+  }
 }
 </script>
-</body></html>
+</body>
+</html>
