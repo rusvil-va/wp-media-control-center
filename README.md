@@ -65,3 +65,5 @@ Never test deletion on production until the staging flow and WordPress security/
 ## Deployment
 
 Push this folder to GitHub, import it into Vercel, and deploy. `vercel.json` rewrites `/api/*` to the FastAPI handler and public routes to `public/`. No WordPress credentials are stored server-side; the browser stores non-secret convenience credentials only in `localStorage`.
+
+Sheet is https://docs.google.com/spreadsheets/d/10gBE4hepEdv33n5mCM6NC0yyhSk3qSoGqUDKfuJQzH0/edit?pli=1&gid=1061054467#gid=1061054467
